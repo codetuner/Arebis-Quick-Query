@@ -102,7 +102,7 @@ namespace Arebis.QuickQueryBuilder.Providers.Oracle
 		public void BeginColumn(ColumnElement column)
 		{
 			// Determine grouping function:
-			string function = this.GetFunction(column.Grouping);
+			string function = this.GetFunction(column.Grouping, column);
 
 			// Apply select:
 			if (column.Visible)
@@ -138,7 +138,7 @@ namespace Arebis.QuickQueryBuilder.Providers.Oracle
 			TableElement table = CurrentTable;
 
 			// Determine grouping function:
-			string function = this.GetFunction(array.Grouping);
+			string function = this.GetFunction(array.Grouping, array);
 
 			for (int i = 0; i < array.ColumnCount; i++)
 			{
@@ -194,7 +194,7 @@ namespace Arebis.QuickQueryBuilder.Providers.Oracle
 
 		#region Helper methods
 
-		private string GetFunction(GroupingFunction function)
+		private string GetFunction(GroupingFunction function, ColumnElement column)
 		{
 			switch (function)
 			{
@@ -203,18 +203,20 @@ namespace Arebis.QuickQueryBuilder.Providers.Oracle
 				case GroupingFunction.Group:
 					return null;
 				case GroupingFunction.AnyValue:
-					return "MIN";
+					return "MIN({0})";
 				case GroupingFunction.Count:
-					return "COUNT";
+					return "COUNT({0})";
 				case GroupingFunction.Sum:
-					return "SUM";
+					return "SUM({0})";
 				case GroupingFunction.Average:
-					return "AVG";
+					return "AVG({0})";
 				case GroupingFunction.Min:
-					return "MIN";
+					return "MIN({0})";
 				case GroupingFunction.Max:
-					return "MAX";
-				default:
+					return "MAX({0})";
+                case GroupingFunction.JSON_AGG:
+                case GroupingFunction.JSON_AGG_2025:
+                default:
 					throw new NotSupportedException(String.Format("Grouping operation {0} not supported.", function));
 			}
 		}
@@ -266,15 +268,18 @@ namespace Arebis.QuickQueryBuilder.Providers.Oracle
 
 		private string GetFullName(ColumnElement item)
 		{
-			return String.Format("{0}.{1}", GetFullNameOrAlias(item.Table), item.ColumnName);
-		}
+            return (String.IsNullOrWhiteSpace(item.CustomExpression))
+			    ? String.Format("{0}.{1}", GetFullNameOrAlias(item.Table), item.ColumnName)
+				: String.Format(item.CustomExpression, String.Format("{0}.{1}", GetFullNameOrAlias(item.Table), item.ColumnName));
 
-		private string GetFullNameOrAlias(ColumnElement item)
+        }
+
+        private string GetFullNameOrAlias(ColumnElement item)
 		{
 			if (String.IsNullOrEmpty(item.Alias))
 			{
-				return String.Format("{0}.{1}", GetFullNameOrAlias(item.Table), item.ColumnName);
-			}
+				return GetFullName(item);
+            }
 			else
 			{
 				return item.Alias;
@@ -305,14 +310,12 @@ namespace Arebis.QuickQueryBuilder.Providers.Oracle
 					item.Alias = columnName;
 			}
 
-			// Build name with alias:
-			return String.Format(
-				(function == null) ? "{0}.{1} {2}" : "{3}({0}.{1}) {2}",
-				GetFullNameOrAlias(item.Table),
-				item.ColumnName,
-				item.Alias,
-				function
-			).Trim();
+
+            // Build name with alias:
+            var colRef = GetFullName(item);
+            colRef = (function == null) ? colRef : String.Format(function, colRef);
+            if (!String.IsNullOrEmpty(item.Alias)) colRef = colRef + " " + item.Alias;
+            return colRef;
 		}
 
 		private string GetFullNameOrAlias(ColumnArrayElement item, int index)
@@ -331,18 +334,10 @@ namespace Arebis.QuickQueryBuilder.Providers.Oracle
 		{
 			StringBuilder sb = new StringBuilder();
 
-			if (function != null)
-			{
-				sb.Append(function);
-				sb.Append("(");
-			}
+            var colRef = String.Format("{0}.{1}", GetFullNameOrAlias(item.Table), item.ColumnNames[index]);
+            if (!String.IsNullOrEmpty(function)) colRef = String.Format(function, colRef);
 
-			sb.AppendFormat("{0}.{1}", 
-				GetFullNameOrAlias(item.Table), 
-				item.ColumnNames[index]);
-
-			if (function != null)
-				sb.Append(")");
+            sb.Append(colRef);
 
 			if (!String.IsNullOrEmpty(item.Alias))
 				sb.AppendFormat(" {0}", this.GetAlias(item, index));

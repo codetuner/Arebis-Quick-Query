@@ -14,7 +14,8 @@ namespace Arebis.QuickQueryBuilder.Model
 		private string alias;
 		private string condition;
 		private GroupingFunction grouping = GroupingFunction.None;
-		private bool visible = true;
+        private string customExpression;
+        private bool visible = true;
 
 		public ColumnElement(TableElement table, DbColumn column)
 		{
@@ -56,6 +57,12 @@ namespace Arebis.QuickQueryBuilder.Model
 		{
 			get { return this.grouping; }
 			set { this.SetProperty(ref this.grouping, value, "Grouping"); }
+		}
+
+        public string CustomExpression
+		{
+			get { return this.customExpression; }
+			set { this.SetProperty(ref this.customExpression, value, "CustomExpression"); }
 		}
 
 		[System.ComponentModel.DefaultValue(true)]
@@ -115,6 +122,8 @@ namespace Arebis.QuickQueryBuilder.Model
 		Average,
 		Count,
 		Min,
-		Max
-	}
+		Max,
+		JSON_AGG,
+		JSON_AGG_2025
+    }
 }

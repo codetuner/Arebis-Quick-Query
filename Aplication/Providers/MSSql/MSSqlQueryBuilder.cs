@@ -104,7 +104,7 @@ namespace Arebis.QuickQueryBuilder.Providers.MSSql
 		public void BeginColumn(ColumnElement column)
 		{
 			// Determine grouping function:
-			string function = GetFunction(column.Grouping);
+			string function = GetFunction(column.Grouping, column);
 
 			// Apply select:
 			if (column.Visible)
@@ -138,7 +138,7 @@ namespace Arebis.QuickQueryBuilder.Providers.MSSql
 		public void BeginColumnArray(ColumnArrayElement array)
 		{
 			// Determine grouping function:
-			string function = GetFunction(array.Grouping);
+			string function = GetFunction(array.Grouping, array);
 
 			TableElement table = CurrentTable;
 
@@ -202,7 +202,7 @@ namespace Arebis.QuickQueryBuilder.Providers.MSSql
 
 		#region Helper methods
 
-		private string GetFunction(GroupingFunction function)
+		private string GetFunction(GroupingFunction function, ColumnElement column)
 		{
 			switch (function)
 			{
@@ -210,19 +210,23 @@ namespace Arebis.QuickQueryBuilder.Providers.MSSql
 					return null;
 				case GroupingFunction.Group:
 					return null;
-				case GroupingFunction.AnyValue:
-					return "MIN";
+                case GroupingFunction.AnyValue:
+					return "MIN({0})";
 				case GroupingFunction.Count:
-					return "COUNT";
+					return "COUNT({0})";
 				case GroupingFunction.Sum:
-					return "SUM";
+					return "SUM({0})";
 				case GroupingFunction.Average:
-					return "AVG";
+					return "AVG({0})";
 				case GroupingFunction.Min:
-					return "MIN";
+					return "MIN({0})";
 				case GroupingFunction.Max:
-					return "MAX";
-				default:
+					return "MAX({0})";
+                case GroupingFunction.JSON_AGG:
+                    return "'[' + STRING_AGG('\"' + {0} + '\"', ',') WITHIN GROUP (ORDER BY {0}) + ']'";
+                case GroupingFunction.JSON_AGG_2025:
+                    return "JSON_ARRAYAGG([{0} ORDER BY {0})";
+                default:
 					throw new NotSupportedException(String.Format("Grouping operation {0} not supported.", function));
 			}
 		}
@@ -288,14 +292,16 @@ namespace Arebis.QuickQueryBuilder.Providers.MSSql
 
 		private string GetFullName(ColumnElement item)
 		{
-			return String.Format("{0}.[{1}]", GetFullNameOrAlias(item.Table), item.ColumnName);
-		}
+			return (String.IsNullOrWhiteSpace(item.CustomExpression))
+                ? String.Format("{0}.[{1}]", GetFullNameOrAlias(item.Table), item.ColumnName)
+                : String.Format(item.CustomExpression, String.Format("{0}.[{1}]", GetFullNameOrAlias(item.Table), item.ColumnName));
+        }
 
 		private string GetFullNameOrAlias(ColumnElement item)
 		{
 			if (String.IsNullOrEmpty(item.Alias))
 			{
-				return String.Format("{0}.{1}", GetFullNameOrAlias(item.Table), item.ColumnName);
+				return GetFullName(item);
 			}
 			else
 			{
@@ -327,26 +333,11 @@ namespace Arebis.QuickQueryBuilder.Providers.MSSql
 					item.Alias = columnName;
 			}
 
-			// Build name with alias:
-			if (String.IsNullOrEmpty(item.Alias))
-			{
-				return String.Format(
-					(function == null) ? "{0}.[{1}]" : "{2}({0}.[{1}])",
-					GetFullNameOrAlias(item.Table),
-					item.ColumnName,
-					function
-				);
-			}
-			else
-			{
-				return String.Format(
-					(function == null) ? "{0}.[{1}] AS [{2}]" : "{3}({0}.[{1}]) AS [{2}]",
-					GetFullNameOrAlias(item.Table),
-					item.ColumnName,
-					item.Alias,
-					function 
-				);
-			}
+            // Build name with alias:
+            var colRef = GetFullName(item);
+            colRef = (function == null) ? colRef : String.Format(function, colRef);
+			if (!String.IsNullOrEmpty(item.Alias)) colRef = colRef + " AS [" + item.Alias + "]";
+			return colRef;
 		}
 
 		private string GetFullNameOrAlias(ColumnArrayElement item, int index)
@@ -365,18 +356,10 @@ namespace Arebis.QuickQueryBuilder.Providers.MSSql
 		{
 			StringBuilder sb = new StringBuilder();
 
-			if (function != null)
-			{
-				sb.Append(function);
-				sb.Append("(");
-			}
+			var colRef= String.Format("{0}.[{1}]", GetFullNameOrAlias(item.Table), item.ColumnNames[index]);
+            if (!String.IsNullOrEmpty(function)) colRef = String.Format(function, colRef);
 
-			sb.AppendFormat("{0}.[{1}]", 
-				GetFullNameOrAlias(item.Table), 
-				item.ColumnNames[index]);
-
-			if (function != null)
-				sb.Append(")");
+			sb.Append(colRef);
 
 			if (!String.IsNullOrEmpty(item.Alias))
 				sb.AppendFormat(" AS [{0}]", this.GetAlias(item, index));
